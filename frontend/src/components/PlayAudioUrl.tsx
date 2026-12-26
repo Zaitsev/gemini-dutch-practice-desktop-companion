@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Word } from "../provider";
 import { Cloud, TriangleAlert, Volume2 } from "lucide-react";
 
@@ -32,6 +32,18 @@ const playBrowserTTS = (text: string) => {
 };
 export const PlayAudioUrl: React.FC<{ activeCard: Word }> = ({ activeCard }) => {
     const [dutchTtsAvailable, setDutchTtsAvailable] = useState<boolean>(() => checkDutchVoiceAvailable());
+    const [isPlaying, setIsPlaying] = useState<boolean>(false);
+    const currentAudioRef = useRef<HTMLAudioElement | null>(null);
+
+    useEffect(() => {
+        return () => {
+            if (currentAudioRef.current) {
+                currentAudioRef.current.pause();
+                currentAudioRef.current.currentTime = 0;
+                currentAudioRef.current = null;
+            }
+        };
+    }, []);
 
     useEffect(() => {
         // Re-check immediately (voices may already be loaded on re-render)
@@ -53,16 +65,38 @@ export const PlayAudioUrl: React.FC<{ activeCard: Word }> = ({ activeCard }) => 
         if (e) {
             e.stopPropagation(); // Stop flip trigger
         }
+        if (isPlaying) return;
+
+        if (currentAudioRef.current) {
+            currentAudioRef.current.pause();
+            currentAudioRef.current.currentTime = 0;
+            currentAudioRef.current = null;
+        }
+
         if (audioUrl) {
+            setIsPlaying(true);
             const audio = new Audio(audioUrl);
+            currentAudioRef.current = audio;
+            audio.onended = () => {
+                setIsPlaying(false);
+                currentAudioRef.current = null;
+            };
+            audio.onerror = () => {
+                setIsPlaying(false);
+                currentAudioRef.current = null;
+            };
             audio.play().catch(err => {
+                setIsPlaying(false);
+                currentAudioRef.current = null;
                 console.error("Failed to play cached cloud audio, falling back to browser speech:", err);
                 playBrowserTTS(text);
             });
         } else {
+            setIsPlaying(true);
             playBrowserTTS(text);
+            setTimeout(() => setIsPlaying(false), 1200);
         }
-    }, []);
+    }, [isPlaying]);
 
     // Show a warning badge when there is no cloud audio and no Dutch TTS voice on this system
     const showTtsWarning = !activeCard.wordAudioUrl && !dutchTtsAvailable;
@@ -72,10 +106,11 @@ export const PlayAudioUrl: React.FC<{ activeCard: Word }> = ({ activeCard }) => 
             onClick={(e) => {
                 playTTS(e, activeCard.dutch, activeCard.wordAudioUrl);
             }}
-            className="p-3 bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 hover:text-sky-300 rounded-full transition-all duration-150 cursor-pointer border border-sky-500/10 active:scale-95 shadow-lg shadow-sky-500/5 hover:shadow-sky-500/10"
+            disabled={isPlaying}
+            className="p-3 bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 hover:text-sky-300 rounded-full transition-all duration-150 cursor-pointer border border-sky-500/10 active:scale-95 shadow-lg shadow-sky-500/5 hover:shadow-sky-500/10 disabled:opacity-50 disabled:cursor-not-allowed"
             title={activeCard.wordAudioUrl ? "Play Premium Cloud Pronunciation" : "Play Pronunciation"}
         >
-            <Volume2 className="w-5 h-5" />
+            <Volume2 className={`w-5 h-5 ${isPlaying ? 'animate-pulse text-sky-300' : ''}`} />
         </button>
         {activeCard.wordAudioUrl && (
             <span
